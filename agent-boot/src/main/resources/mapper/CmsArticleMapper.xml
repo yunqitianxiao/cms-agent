@@ -75,4 +75,17 @@
         ORDER BY a.create_time DESC
     </select>
 
+    <!--
+      工作台统计：某作者名下各状态稿件数。一条 GROUP BY 出全部分组，
+      不在 Java 里按状态循环查库，避免 N 次 count；未出现的状态由 Service 补 0。
+    -->
+    <select id="countGroupByAuthor" resultType="com.ylf.cms.content.mapper.ArticleStatusCountRow">
+        SELECT a.status AS status,
+               COUNT(*) AS total
+        FROM cms_article a
+        WHERE a.deleted = 0
+          AND a.author_id = #{authorId}
+        GROUP BY a.status
+    </select>
+
 </mapper>

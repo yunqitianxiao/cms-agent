@@ -72,3 +72,21 @@
 - Mapper 分页方法返回 List 而非 Page：records 回填到 Page 参数对象上，Service 里把 List 直接赋给 Page 编译报错；改为先 new Page、调方法、再取 `page.getRecords()`；
 - 远程 main 在 D3 之后被 M3 推了 catalog 包（`5459378`），worktree 先 ff-only 同步再改代码，避免覆盖他人分类实现；
 - 分类停用/不存在的错误码复用 M3 `requireEnabled` 抛的 BAD_REQUEST(40000)，M2 不另造错误码，`ResultCode` 表不扩展。
+
+## D5 · 2026-11-16 · 接口层与权限
+
+**做了什么**：
+- 新增 `content/controller/ArticleController`：`@RestController` + `@RequestMapping("/api/articles")`，对应 Service 全部 9 个能力，外加工作台统计接口；统一包 `Result<T>`，分页返回 `Result<PageResult<ArticleVO>>`；
+- 工作台 `GET /api/articles/workbench`：取 `UserContext.require()` 当前登录作者，返回各状态条数 + 稿件总数；
+- 数据层补一条分组统计：Mapper 新增 `countGroupByAuthor(authorId)`，XML 按 `status` 分组 `COUNT(*)`；Service 新增 `workbench()`；配套 `ArticleStatusCountRow`（Mapper 返回形状）与 `ArticleWorkbenchVO`（对外契约）。
+
+**为什么**：
+- Controller 只做接收入参、挂接口级权限注解、包统一返回；状态机、乐观锁、越权判断仍全部收在 Service，HTTP 之外的调用（定时任务、迁移工具）走同一套规则；
+- 工作台每个数字都追到一条真实 SQL（`countGroupByAuthor`），按作者过滤未删除稿件，不返回写死常量；枚举里有、库里没出现的状态由 Service 补 0，前端拿到的 map 键是确定的；
+- 校验沿用 main 已有的 `spring-boot-starter-validation`，`@Valid` + DTO 上的校验注解，不新增依赖、不新增错误码。
+
+**卡点**：
+- own/any 权限划分：编辑、删除两类接口同时放行 `ARTICLE_UPDATE_OWN/ANY`、`ARTICLE_DELETE_OWN/ANY`；切面只管"能不能碰这类接口"，"是不是本人数据"由 Service 再判一次（`checkWritableBy`/`delete`/`submit` 内的 owner 判断）。提交审核用 `ARTICLE_SUBMIT`、审核用 `ARTICLE_AUDIT`、下架用 `ARTICLE_PUBLISH`；权限码全部取自 `Perm` 常量，不自造；
+- workbench 统计 SQL：一条 `GROUP BY status` 出全部分组，不在 Java 里按状态循环 count，避免 N 次查库；总数为各分组合计，口径与列表/详情一致（未删除）；
+- CRLF 噪声排查：工作区 12 个 `M` 文件经 HEAD blob / 索引 / 工作区三向哈希比对完全一致、`git diff --stat` 为空，属行尾导致的假修改；`core.autocrlf=true`，若对它们 `git add` 会触发 CRLF→LF 重归一化成整文件全增全删。因此提交时禁用 `git add -A` / `git add .`，只对真实新增/改动文件逐个显式 `add`，提交前用 `git diff --cached --stat` 自检没有整文件噪声；
+- 网络：本次直连与本地代理（7897）到 GitHub 均 SSL/TLS 握手失败，远程 main 的 ff-only 同步与最终推送受阻，本地代码与编译结果已落盘，待网络恢复后再 fetch/ff 与 push（不 force）。

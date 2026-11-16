@@ -34,4 +34,10 @@ public interface CmsArticleMapper extends BaseMapper<CmsArticle> {
      * 不会出现"每行再补一次作者/分类"的 N+1。
      */
     List<ArticleVO> selectPageVO(Page<ArticleVO> page, @Param("query") ArticleQueryDTO query);
+
+    /**
+     * 工作台统计：按作者分组，返回该作者名下各状态（status）的稿件条数。
+     * 只查未删除稿件，分组口径与列表/详情保持一致。
+     */
+    List<ArticleStatusCountRow> countGroupByAuthor(@Param("authorId") Long authorId);
 }

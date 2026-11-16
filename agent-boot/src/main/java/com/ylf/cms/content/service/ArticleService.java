@@ -5,6 +5,7 @@ import com.ylf.cms.content.dto.ArticleQueryDTO;
 import com.ylf.cms.content.dto.ArticleSaveDTO;
 import com.ylf.cms.content.dto.ArticleUpdateDTO;
 import com.ylf.cms.content.vo.ArticleVO;
+import com.ylf.cms.content.vo.ArticleWorkbenchVO;
 
 /**
  * 文章服务（M2 对外契约）。
@@ -43,4 +44,10 @@ public interface ArticleService {
      * 已驳回的稿子不占着账号：作者已经不打算要它，账号可以正常注销。
      */
     long countByAuthor(Long authorId);
+
+    /**
+     * 工作台：当前登录作者自己名下各状态稿件条数 + 总数。
+     * 数据来自数据库实时分组统计，不返回写死常量。
+     */
+    ArticleWorkbenchVO workbench();
 }

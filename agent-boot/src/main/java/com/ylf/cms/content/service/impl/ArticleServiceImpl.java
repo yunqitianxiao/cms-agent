@@ -12,9 +12,11 @@ import com.ylf.cms.content.dto.ArticleSaveDTO;
 import com.ylf.cms.content.dto.ArticleUpdateDTO;
 import com.ylf.cms.content.entity.CmsArticle;
 import com.ylf.cms.content.enums.ArticleStatusEnum;
+import com.ylf.cms.content.mapper.ArticleStatusCountRow;
 import com.ylf.cms.content.mapper.CmsArticleMapper;
 import com.ylf.cms.content.service.ArticleService;
 import com.ylf.cms.content.vo.ArticleVO;
+import com.ylf.cms.content.vo.ArticleWorkbenchVO;
 import com.ylf.cms.security.LoginUser;
 import com.ylf.cms.security.UserContext;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 文章服务实现（M2）。
@@ -201,6 +206,31 @@ public class ArticleServiceImpl implements ArticleService {
                 .eq(CmsArticle::getAuthorId, authorId)
                 .ne(CmsArticle::getStatus, ArticleStatusEnum.REJECTED.getCode()));
         return count == null ? 0L : count;
+    }
+
+    @Override
+    public ArticleWorkbenchVO workbench() {
+        LoginUser user = UserContext.require();
+        List<ArticleStatusCountRow> rows = articleMapper.countGroupByAuthor(user.getId());
+
+        // 枚举里的每个状态先补 0，库里没出现的状态前端也能拿到确定的 0，而不是缺键
+        Map<String, Long> statusCounts = new HashMap<>();
+        for (ArticleStatusEnum status : ArticleStatusEnum.values()) {
+            statusCounts.put(status.getCode(), 0L);
+        }
+        long total = 0L;
+        for (ArticleStatusCountRow row : rows) {
+            long n = row.getTotal() == null ? 0L : row.getTotal();
+            if (row.getStatus() != null) {
+                statusCounts.put(row.getStatus(), n);
+            }
+            total += n;
+        }
+
+        ArticleWorkbenchVO vo = new ArticleWorkbenchVO();
+        vo.setTotal(total);
+        vo.setStatusCounts(statusCounts);
+        return vo;
     }
 
     /**
