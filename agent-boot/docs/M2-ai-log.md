@@ -90,3 +90,29 @@
 - workbench 统计 SQL：一条 `GROUP BY status` 出全部分组，不在 Java 里按状态循环 count，避免 N 次查库；总数为各分组合计，口径与列表/详情一致（未删除）；
 - CRLF 噪声排查：工作区 12 个 `M` 文件经 HEAD blob / 索引 / 工作区三向哈希比对完全一致、`git diff --stat` 为空，属行尾导致的假修改；`core.autocrlf=true`，若对它们 `git add` 会触发 CRLF→LF 重归一化成整文件全增全删。因此提交时禁用 `git add -A` / `git add .`，只对真实新增/改动文件逐个显式 `add`，提交前用 `git diff --cached --stat` 自检没有整文件噪声；
 - 网络：本次直连与本地代理（7897）到 GitHub 均 SSL/TLS 握手失败，远程 main 的 ff-only 同步与最终推送受阻，本地代码与编译结果已落盘，待网络恢复后再 fetch/ff 与 push（不 force）。
+
+## D6 · 2026-11-17 · 测试与四项验收
+
+**做了什么**：
+- 新增 `src/test/java/com/ylf/cms/content` 6 个测试类共 36 个用例，全部纯 Mockito 单测（不起 Spring、不连库）：
+  - `ContentFixtures`：统一造 `LoginUser`/`CmsArticle`，`catchBiz` + `assertCode` 断言业务错误码；
+  - `ArticleStateMachineTest`（10）：草稿直接审核→40901、待审通过→发布、驳回缺意见→40000、驳回后重提、重复提交→40901、下架缺原因→40000、下架成功、已发布不可编辑/删除、未发布对外按不存在、404；
+  - `ArticleOptimisticLockTest`（3）：同 version 第二次提交→40900（验②）、状态流转 CAS 失败→40900、流转 version 取自库而非入参；
+  - `ArticlePageQueryTest`（4）：一页 20 条只触发一次 `selectPageVO`（验④，无 N+1）、作者/分类名与 `statusDesc` 直出、分类过滤展开子孙、无分类不查树；
+  - `ArticleAuthorGuardTest`（6）：`countByAuthor` 正常计数与 null→0、计数口径排除 `REJECTED`（验③的 M2 侧）、工作台缺失状态补 0、按当前登录作者过滤、未登录→40100；
+  - `ArticlePermissionTest`（8）：改/删他人稿件→40301、`ANY` 权限放行、审核/下架缺权限→40300、创建到停用分类→40000 且不落库、创建强制草稿 + version=0 + 作者取登录态、未登录→40100；
+  - `ArticleControllerTest`（5）：路径 id 与请求体 id 不一致→40000 且不进 Service、一致则透传、反射断言 10 个入口全部挂 `@RequirePermission`、根路径 `/api/articles`、审核/下架/增删改的权限码与 `Perm` 常量对齐。
+- 新增 `scripts/verify-content.sh`：设好 `JAVA_HOME` 后一条命令跑完上述 36 个用例并打印四项验收到用例的映射。
+- 实测：JDK11 + Maven 3.9.6 下 `mvn test` 全库 86 个用例通过（1 个原有的 DB 用例按设计跳过），`scripts/verify-content.sh` 输出 BUILD SUCCESS。
+
+**为什么**：
+- 四项验收本质是"错误码契约"和"SQL 条数"，用 Mockito 直接盯 Service 的入参与 Mapper 调用次数，比起容器连库更稳、任何机器都能复现，CI 里也不会因为没库而跳过；
+- 验收③的删除动作在 M1，M2 只交付"该账号还有没有稿件"这个计数。测试只断言 M2 的口径（排除已驳回、null 归零），不假装验证过 M1 的 40903 联动；
+- Controller 的权限注解用反射批量断言：漏标一个接口时切面不拦，但拿有权限的账号手工调接口照样通，只有结构断言能拦住这类缺口；
+- 分页无 N+1 用"调用次数"断言而不是数 SQL 日志：一次 `selectPageVO` = 一条联查 + MP 插件自动 count，行数再多也不会多查。
+
+**卡点**：
+- 首次 `mvn test` 卡在依赖：本机 `~/.m2` 只有编译期依赖，`spring-boot-starter-test`、surefire 2.22.2 全缺，离线模式直接失败；配国内镜像后补齐，之后可离线复跑；
+- `LambdaQueryWrapper` 在纯单测里抛 `can not find lambda cache for this entity`——没有 `SqlSessionFactory` 时 MP 不会建列名缓存。处理：`@BeforeAll` 里用 `TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), CmsArticle.class)` 手动登记表信息，wrapper 才能解析出 `author_id` / `status <>`；
+- `BaseMapper.deleteById` 在 MP 3.5.x 有两个重载（`Serializable` / `T`），`any()` 匹配不上，改 `anyLong()`；
+- `PageResult.of` 只接 `IPage`，测试里用 `thenAnswer` 往入参 `Page` 回填 records 来模拟分页插件，避免为了测试改生产签名。
