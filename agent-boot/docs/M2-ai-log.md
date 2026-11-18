@@ -116,3 +116,20 @@
 - `LambdaQueryWrapper` 在纯单测里抛 `can not find lambda cache for this entity`——没有 `SqlSessionFactory` 时 MP 不会建列名缓存。处理：`@BeforeAll` 里用 `TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), CmsArticle.class)` 手动登记表信息，wrapper 才能解析出 `author_id` / `status <>`；
 - `BaseMapper.deleteById` 在 MP 3.5.x 有两个重载（`Serializable` / `T`），`any()` 匹配不上，改 `anyLong()`；
 - `PageResult.of` 只接 `IPage`，测试里用 `thenAnswer` 往入参 `Page` 回填 records 来模拟分页插件，避免为了测试改生产签名。
+
+## D7 · 2026-11-18 · 接口文档与验收记录
+
+**做了什么**：
+- `docs/M2-api.md`：10 个接口的入参/出参/错误码/权限码，状态机表与"草稿不能直接审核、驳回要意见、下架要原因"三条硬规则；DTO 字段表照 `ArticleSaveDTO`/`ArticleUpdateDTO` 逐字段列，错误码只列 M2 真会返回的那几个；
+- `docs/M2-验收记录.md`：四项验收逐条写"验什么 / 怎么验 / 实测输出 / 结论"，附 `mvn test` 与 `verify-content.sh` 的真实输出，以及未做的部分（M1 侧 40903 联调、`EXPLAIN` 执行计划）；
+- `README.md`：补 M2 章节（状态机、乐观锁、联查、权限两层），测试类数量从 11 改为 17，验证脚本清单加 `verify-content.sh`。
+
+**为什么**：
+- 文档给前端和 M4 对接用，字段名、错误码一律照代码与 `ResultCode`/`Perm` 常量抄，不另立口径，避免文档和实现对不上；
+- 验收记录写"实测到什么程度"，验收③只验了 M2 侧的计数，就明写"40903 待 M1 联调"，不把单测通过写成端到端通过；
+- SQL 形状从 `CmsArticleMapper.xml` 原样摘（含 `AS authorName` 这种驼峰别名和两个 `LEFT JOIN` 上的 `deleted = 0`），不凭印象画。
+
+**卡点**：
+- 验收③的删除动作在 M1，端到端 `DELETE /api/users/2 → 40903` 需要 M1 接口连库启动，本次没跑，记录里标为遗留；
+- 验收④的 `EXPLAIN` 同样需要连库；单测能证明"Mapper 联查只调用一次"，但证明不了执行计划走了索引，两者在记录里分开写；
+- 目录结构已在 `5dbae82` 翻转到 `agent-boot/`，本次所有改动都落在这个子工程下，根目录的 Spring MVC 主系统与 `course-report/` 一行未动。

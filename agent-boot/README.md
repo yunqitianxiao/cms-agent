@@ -28,9 +28,9 @@ agent-boot/
 │   ├── config/         # MyBatis-Plus、Web MVC、审计字段填充
 │   └── common/         # 统一返回、全局异常、工具类
 ├── src/main/resources/ # application.yml、mapper XML、sql、模板与静态资源
-├── src/test/           # 单元测试与边界测试（11 个测试类）
+├── src/test/           # 单元测试与边界测试（17 个测试类）
 ├── docs/               # 推进计划、阶段文档与 ai-log
-├── scripts/            # 临时数据库验证脚本
+├── scripts/            # 临时数据库验证脚本、M2 验收脚本
 └── pom.xml
 ```
 
@@ -59,12 +59,24 @@ java -jar target/cms-agent-1.0.0.jar
 
 ## 测试与验证
 
-- `mvn test` 覆盖权限边界、统一异常处理、参数校验、数据层与分类计数等，纯单元测试不依赖外部数据库。
+- `mvn test` 覆盖权限边界、统一异常处理、参数校验、数据层、分类计数与文章状态机等，共 17 个测试类、86 个用例，纯单元测试不依赖外部数据库。
 - `scripts/verify-db.sh`：在临时 MariaDB 实例中导入 `schema.sql` + `data.sql` 并校验表与外键，不碰本机已有的库。
 - `scripts/verify-category-count.sh`：在临时库中跑 `CategoryCountDbTest`，断言分类树上的文章数与库里的 COUNT 同源。
+- `scripts/verify-content.sh`：跑 M2 内容模块的 36 个用例，并打印四项验收（草稿直接审核、并发编辑、账号删除守卫、分页 SQL）到具体用例的映射；需先 `export JAVA_HOME=<jdk11>`。
+
+## M2 内容模块
+
+文章/内容模块（`com.ylf.cms.content`），对外提供 `/api/articles` 下 10 个接口：新建草稿、详情、分页列表、编辑、删除、提交审核、审核、下架、作者稿件计数、工作台统计。
+
+- **状态机**：`DRAFT → PENDING → PUBLISHED → OFFLINE`，驳回走 `PENDING → REJECTED → PENDING`；草稿不能直接审核（`40901`），驳回必须带意见、下架必须带原因（`40000`）。
+- **并发**：`cms_article.version` + MyBatis-Plus 乐观锁，两人拿同一版本编辑时后提交方拿到 `40900`，不静默覆盖。
+- **查询**：分页用一条 `LEFT JOIN sys_user / cms_category` 联查带出作者昵称与分类名，总数由分页插件按同一 WHERE 自动 count，一次翻页 2 条 SQL，无 N+1。
+- **权限**：接口级 `@RequirePermission`（own/any 分离），数据级"是不是本人"在 Service 再判一次，越权分别返回 `40300` / `40301`。
+- **接口文档与验收**：`docs/M2-api.md`、`docs/M2-验收记录.md`；按天推进记录见 `docs/M2-ai-log.md`。
 
 ## 文档导航
 
 - 推进计划与卡点：`docs/计划.md`、`docs/ai-log.md`
 - 阶段设计：`docs/M1-S1-schema-entities.md`、`docs/M2-计划.md`、`docs/M2-ai-log.md`
+- M2 接口与验收：`docs/M2-api.md`、`docs/M2-验收记录.md`
 - 课程主系统与报告：`../`（Spring MVC）、`../course-report/`
